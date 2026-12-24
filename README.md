@@ -57,12 +57,3 @@ Verified in the browser against `data/d460.json` and `data/d996.json`:
 
 ## Storage
 No backend. The estimate, tier and language are saved in `localStorage`.
-
-## Not implemented
-- Beneficiary co-payments outside radiology (decrees 282/1975 and 769/2009 were not provided).
-- Meal prices, dye unit prices, and the issue date of 460. None of these are in the source.
-
-## Next steps
-- Add 282/1975 and 769/2009 when available.
-- Print view for the estimate.
-- Manual price-uplift factor (R460-S6).
