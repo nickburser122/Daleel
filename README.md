@@ -14,11 +14,13 @@ Search tool for Egypt's Health Insurance Organization price lists. Covers **Decr
 - English / Arabic with full RTL.
 
 ## Design
-- Same palette: cream, paper, charcoal, and green/amber/rust confidence colours, plus one gold accent from the logo.
-- Plain ledger style: tight radii, hairline rules, monospace numbers and codes, serif headings.
-- All controls share one field component: label above the value, 42px height. The filter bar is a single segmented bar.
+- Sleek, cool palette: porcelain background, white surfaces, near-black ink and one indigo accent; green, amber and rust stay reserved for confidence. Light and dark appearances, following the system by default, with a toggle in the header (saved in `localStorage`).
+- Type: Inter Tight for headings and prices, Inter for text, IBM Plex Sans Arabic for Arabic, JetBrains Mono for codes and numbers.
+- Search and filters sit in one frosted "deck" card. On desktop the deck sticks under the header when the page scrolls and compacts into a single command row; the results slide smoothly into the extra space.
+- All controls share one field component: label above the value, set filters show an accent label, the reset control is disabled until a filter is active.
 - All dropdowns are custom listboxes with group headings, counts, a check mark on the selection, and keyboard support (arrows, Home/End, Enter, Esc). They stay inside the viewport on any screen size and in RTL.
-- `favicon.svg`: a scalable mark, a stylised "د" on charcoal with a gold baseline. The same SVG is used inline as the header logo.
+- Motion: one easing set, transform and opacity only, sheets slide in and out, result rows enter with a short stagger, the filter reveal animates its height, switches and steppers replace checkboxes, and `prefers-reduced-motion` turns all of it off.
+- `favicon.svg`: a scalable mark, a stylised "د" on ink with a gold baseline, inverted in dark mode. The same SVG is used inline as the header logo.
 
 ## Data check (JSON vs app)
 Verified in the browser against `data/d460.json` and `data/d996.json`:
@@ -56,4 +58,4 @@ Verified in the browser against `data/d460.json` and `data/d996.json`:
 - `favicon.svg`: icon and logo.
 
 ## Storage
-No backend. The estimate, tier and language are saved in `localStorage`.
+No backend. The estimate, tier, language and appearance are saved in `localStorage`. The page loads its JSON with `fetch`, so open it through a local web server (for example `python3 -m http.server`) rather than as a `file://` URL.

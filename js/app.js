@@ -5,6 +5,10 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const CHEV = '<svg class="dd-chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5"/></svg>';
   const TICK = '<svg class="dd-tick" viewBox="0 0 14 10" aria-hidden="true"><path d="M1 5l4 4 8-8"/></svg>';
+  const GO = '<span class="r-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>';
+  const EMPTY_ICO = '<div class="empty-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4M8.5 11h5"/></svg></div>';
+  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const EASE_OUT = 'cubic-bezier(.22, 1, .36, 1)';
 
   const store = {
     get(k, d) { try { const v = localStorage.getItem('daleel.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -56,10 +60,12 @@
     host.innerHTML = '';
     host.classList.add('dd');
     const lab = el('span', 'field-label', esc(cfg.label));
+    lab.onclick = () => btn.focus();
     const cur = cfg.options.find(o => o.v === cfg.value) || cfg.options[0];
     const btn = el('button', 'field-input dd-btn', `<span class="dd-val">${esc(cfg.display ? cfg.display(cur) : cur.l)}</span>${CHEV}`);
     btn.type = 'button'; btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
     btn.setAttribute('aria-label', cfg.label + ': ' + cur.l);
+    host.classList.toggle('is-set', !!(cfg.dirty ? cfg.dirty(cfg.value) : cfg.value !== cfg.options[0].v));
     const menu = el('ul', 'dd-menu'); menu.setAttribute('role', 'listbox'); menu.hidden = true;
     let lastGroup = null;
     cfg.options.forEach(o => {
@@ -93,20 +99,61 @@
     host.append(lab, btn, menu);
   }
 
+  const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+  const smallMQ = matchMedia('(max-width: 599px)');
+  function applyTheme(v) {
+    state.theme = v || store.get('theme', null) || (darkMQ.matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = state.theme;
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = state.theme === 'dark' ? '#0b0d12' : '#f4f6fa';
+  }
+  function toggleTheme() {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    store.set('theme', state.theme);
+    const root = document.documentElement;
+    if (!reducedMotion()) { root.classList.add('theme-switch'); setTimeout(() => root.classList.remove('theme-switch'), 420); }
+    applyTheme(state.theme);
+  }
+
   function applyLang() {
     t = window.I18N[state.lang];
     document.documentElement.lang = state.lang;
     document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
     document.querySelectorAll('[data-t]').forEach(n => { const v = t[n.dataset.t]; if (typeof v === 'string') n.textContent = v; });
-    $('#search-input').placeholder = t.searchPh;
+    $('#search-input').placeholder = smallMQ.matches ? t.searchPhShort : t.searchPh;
+    $('#search-input').setAttribute('aria-label', t.search);
+    $('#search-clear').setAttribute('aria-label', t.clearSearch);
+    $('#open-rules').setAttribute('aria-label', t.rules);
+    $('#open-estimate').setAttribute('aria-label', t.estimate);
+    const th = $('#toggle-theme'); th.setAttribute('aria-label', t.theme); th.title = t.theme;
+    const rs = $('#reset-filters'); rs.title = t.reset;
     document.title = `${t.brand} · ${t.brandSub}`;
     buildFilters();
     store.set('lang', state.lang);
   }
 
+  function setMore(open) {
+    const m = $('#more-filters'), b = $('#more-toggle');
+    m.classList.toggle('is-open', open); m.inert = !open;
+    b.classList.toggle('is-open', open); b.setAttribute('aria-expanded', String(open));
+    b.querySelector('.lbl').textContent = open ? t.less : t.more;
+    $('#actions-field').classList.toggle('is-open', open);
+  }
+  function syncFilterState() {
+    const n = [state.grade !== 'all', !!state.min, !!state.max, state.priced].filter(Boolean).length;
+    const c = $('#more-count'); c.hidden = !n; c.textContent = n;
+    $('#actions-field').classList.toggle('is-set', n > 0);
+    $('#reset-filters').disabled = !isFiltered();
+  }
+  function resetFilters() {
+    Object.assign(state, { src: 'all', section: 'all', conf: 'all', sort: 'rel', grade: 'all', min: '', max: '', priced: false });
+    $('#min-filter').value = ''; $('#max-filter').value = ''; $('#priced-filter').checked = false;
+    buildFilters(); run();
+  }
+
   function buildFilters() {
     const tierOpts = E.TIERS.map(x => ({ v: x.id, l: state.lang === 'ar' ? x.ar : x.en, sub: state.lang === 'ar' ? x.hint_ar : x.hint_en, group: x.group === 'non' ? t.nonInsured : t.insured }));
-    dropdown($('#tier-field'), { label: t.tier, value: state.tier, options: tierOpts, onChange: v => { state.tier = v; store.set('tier', v); buildFilters(); run(); refreshOpenSheet(); } });
+    const notAll = v => v !== 'all';
+    dropdown($('#tier-field'), { label: t.tier, value: state.tier, options: tierOpts, dirty: () => false, onChange: v => { state.tier = v; store.set('tier', v); buildFilters(); run(); refreshOpenSheet(); } });
     const cnt = s => E.sections.filter(x => x.src === s).reduce((a, b) => a + b.count, 0);
     dropdown($('#src-field'), { label: t.source, value: state.src, options: [
       { v: 'all', l: t.all, n: state.ready ? E.docs.length.toLocaleString('en-US') : null },
@@ -121,12 +168,12 @@
     } });
     const secs = E.sections.filter(s => state.src === 'all' || s.src === state.src);
     if (state.section !== 'all' && !secs.some(s => s.id === state.section)) state.section = 'all';
-    dropdown($('#section-field'), { label: t.section, value: state.section, options: [{ v: 'all', l: t.anySection }, ...secs.map(s => ({ v: s.id, l: secName(s.id), n: s.count.toLocaleString('en-US') }))], onChange: v => { state.section = v; buildFilters(); run(); } });
-    dropdown($('#conf-field'), { label: t.confidence, value: state.conf, options: [{ v: 'all', l: t.anyConf }, { v: 'high', l: t.high, n: '≥ 90%' }, { v: 'mid', l: t.mid, n: '60–89%' }, { v: 'low', l: t.low, n: '< 60%' }], onChange: v => { state.conf = v; buildFilters(); run(); } });
-    dropdown($('#sort-field'), { label: t.sort, value: state.sort, options: [{ v: 'rel', l: t.relevance }, { v: 'asc', l: t.priceAsc }, { v: 'desc', l: t.priceDesc }, { v: 'conf', l: t.byConf }], onChange: v => { state.sort = v; buildFilters(); run(); } });
-    dropdown($('#grade-field'), { label: t.grade, value: state.grade, options: [{ v: 'all', l: t.anyGrade }, ...Object.keys(E.MATRIX).map(k => ({ v: k, l: t.gradeNames[k], n: fmt(E.MATRIX[k].total) }))], onChange: v => { state.grade = v; buildFilters(); run(); } });
-    $('#more-toggle').textContent = $('#more-filters').hidden ? t.more : t.less;
-    $('#reset-filters').hidden = !isFiltered();
+    dropdown($('#section-field'), { label: t.section, value: state.section, options: [{ v: 'all', l: t.anySection }, ...secs.map(s => ({ v: s.id, l: secName(s.id), n: s.count.toLocaleString('en-US') }))], dirty: notAll, onChange: v => { state.section = v; buildFilters(); run(); } });
+    dropdown($('#conf-field'), { label: t.confidence, value: state.conf, options: [{ v: 'all', l: t.anyConf }, { v: 'high', l: t.high, n: '≥ 90%' }, { v: 'mid', l: t.mid, n: '60–89%' }, { v: 'low', l: t.low, n: '< 60%' }], dirty: notAll, onChange: v => { state.conf = v; buildFilters(); run(); } });
+    dropdown($('#sort-field'), { label: t.sort, value: state.sort, options: [{ v: 'rel', l: t.relevance }, { v: 'asc', l: t.priceAsc }, { v: 'desc', l: t.priceDesc }, { v: 'conf', l: t.byConf }], dirty: v => v !== 'rel', onChange: v => { state.sort = v; buildFilters(); run(); } });
+    dropdown($('#grade-field'), { label: t.grade, value: state.grade, options: [{ v: 'all', l: t.anyGrade }, ...Object.keys(E.MATRIX).map(k => ({ v: k, l: t.gradeNames[k], n: fmt(E.MATRIX[k].total) }))], dirty: notAll, onChange: v => { state.grade = v; buildFilters(); run(); } });
+    setMore($('#more-filters').classList.contains('is-open'));
+    syncFilterState();
   }
   function isFiltered() { return state.src !== 'all' || state.section !== 'all' || state.conf !== 'all' || state.sort !== 'rel' || state.grade !== 'all' || state.min || state.max || state.priced; }
 
@@ -152,9 +199,10 @@
     return `<span class="r-status">${esc(label)}</span>${confPill(p.conf)}`;
   }
 
-  function resultItem(x) {
+  function resultItem(x, i, enter) {
     const { d, p } = x;
-    const li = el('li', 'result');
+    const li = el('li', 'result' + (enter ? ' enter' : ''));
+    if (enter) li.style.setProperty('--i', i);
     li.tabIndex = 0; li.dataset.id = d.id;
     const alt = d.nameAr && d.nameAr !== d.name ? `<div class="r-alt" dir="auto">${esc(d.nameAr)}</div>` : '';
     const meta = [];
@@ -165,7 +213,7 @@
     if (d.src === '996') meta.push(`<span>${esc(d.tTitle)}</span>`);
     if (d.src === '460' && d.cat && d.cat !== d.tTitle) meta.push(`<span>${esc(d.cat)}</span>`);
     const flags = (d.flags || []).slice(0, 3).map(f => `<span class="r-flag${f.key === 'conflict' || f.key === 'context' ? ' warn' : ''}">${esc(t.flags[f.key])}</span>`).join('');
-    li.innerHTML = `<div class="r-body"><div class="r-name" dir="auto">${highlight(d.name, state.q)}</div>${alt}<div class="r-meta">${meta.join('<span class="r-sep" aria-hidden="true">·</span>')}${flags}</div></div><div class="r-price">${priceBlock(p, d)}</div>`;
+    li.innerHTML = `<div class="r-body"><div class="r-name" dir="auto">${highlight(d.name, state.q)}</div>${alt}<div class="r-meta">${meta.join('')}${flags}</div></div><div class="r-price">${priceBlock(p, d)}</div>${GO}`;
     li.onclick = () => openDetail(d.id);
     li.onkeydown = e => { if (e.key === 'Enter') openDetail(d.id); };
     return li;
@@ -181,8 +229,9 @@
     const t0 = performance.now();
     const filtering = state.q.trim() || state.src !== 'all' || state.section !== 'all' || state.conf !== 'all' || state.grade !== 'all' || state.min || state.max || state.priced;
     const list = $('#result-list'); list.innerHTML = '';
-    $('#search-clear').hidden = !state.q;
-    $('#reset-filters').hidden = !isFiltered();
+    $('#search-clear').classList.toggle('is-shown', !!state.q);
+    $('#search-wrap').classList.toggle('has-value', !!state.q);
+    syncFilterState();
     syncUrl();
     if (!filtering) { state.results = []; $('#results-meta').innerHTML = ''; showDiscover(); return; }
     $('#empty-state').hidden = true;
@@ -190,13 +239,17 @@
     const ms = (performance.now() - t0).toFixed(1);
     $('#results-meta').innerHTML = `<span>${t.results(state.results.length)}</span><span>${esc(tierName(state.tier))} · ${t.ms(ms)}</span>`;
     state.shown = 0;
-    renderMore();
-    if (!state.results.length) { const es = $('#empty-state'); es.className = 'empty-state'; es.hidden = false; es.textContent = t.noResults; }
+    renderMore(true);
+    if (!state.results.length) {
+      const es = $('#empty-state'); es.className = 'empty-state'; es.hidden = false;
+      es.innerHTML = `${EMPTY_ICO}<p>${esc(t.noResults)}</p>` + (isFiltered() ? `<button class="btn ghost" type="button" id="empty-reset">${esc(t.reset)}</button>` : '');
+      const er = es.querySelector('#empty-reset'); if (er) er.onclick = resetFilters;
+    }
   }
-  function renderMore() {
+  function renderMore(first) {
     const frag = document.createDocumentFragment();
     const next = state.results.slice(state.shown, state.shown + PAGE);
-    next.forEach(x => frag.appendChild(resultItem(x)));
+    next.forEach((x, i) => frag.appendChild(resultItem(x, i, !!first && i < 14)));
     $('#result-list').appendChild(frag);
     state.shown += next.length;
   }
@@ -232,14 +285,17 @@
     history.replaceState(null, '', s ? '?' + s : location.pathname);
   }
 
-  let openSheet = null, openArg = null, lastFocus = null;
+  let openSheet = null, openArg = null, lastFocus = null, sheetT = null;
   function showSheet(id) {
     closeDD();
-    ['#detail-sheet', '#estimate-sheet', '#rules-sheet'].forEach(s => { if (s !== id) $(s).hidden = true; });
+    clearTimeout(sheetT);
+    ['#detail-sheet', '#estimate-sheet', '#rules-sheet'].forEach(s => { const n = $(s); if (s !== id) { n.hidden = true; n.classList.remove('is-open', 'is-closing'); } });
     if (!openSheet) lastFocus = document.activeElement;
-    $(id).hidden = false; $('#scrim').hidden = false; openSheet = id;
+    const sh = $(id), sc = $('#scrim');
+    sh.hidden = false; sc.hidden = false; openSheet = id;
+    sh.classList.remove('is-closing'); sc.classList.remove('is-closing');
+    sh.classList.add('is-open');
     document.body.style.overflow = 'hidden';
-    const sh = $(id);
     sh.scrollTop = 0;
     sh.onscroll = () => { const h = sh.querySelector('.sheet-head'); if (h) h.classList.toggle('scrolled', sh.scrollTop > 4); };
     setTimeout(() => { const c = sh.querySelector('.sheet-close'); if (c) c.focus({ preventScroll: true }); }, 30);
@@ -247,9 +303,14 @@
   function closeSheet() {
     if (!openSheet) return;
     closeDD();
-    $(openSheet).hidden = true; $('#scrim').hidden = true; openSheet = null; openArg = null;
+    const id = openSheet, sh = $(id), sc = $('#scrim');
+    openSheet = null; openArg = null;
     document.body.style.overflow = '';
     if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+    if (reducedMotion()) { sh.hidden = true; sc.hidden = true; sh.classList.remove('is-open'); return; }
+    sh.classList.remove('is-open'); sh.classList.add('is-closing'); sc.classList.add('is-closing');
+    clearTimeout(sheetT);
+    sheetT = setTimeout(() => { sh.hidden = true; sc.hidden = true; sh.classList.remove('is-closing'); sc.classList.remove('is-closing'); }, 260);
   }
   function refreshOpenSheet() {
     if (openSheet === '#detail-sheet' && openArg) openDetail(openArg, true);
@@ -360,7 +421,9 @@
   function saveEst() {
     store.set('est', state.est);
     const n = state.est.reduce((a, b) => a + b.qty, 0);
-    const b = $('#estimate-count'); b.hidden = !n; b.textContent = n;
+    const b = $('#estimate-count'); const changed = b.textContent !== String(n);
+    b.hidden = !n; b.textContent = n;
+    if (changed && n) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
   }
 
   function openEstimate(keep) {
@@ -437,8 +500,11 @@
   function toast(msg) {
     let n = document.querySelector('.toast');
     if (!n) { n = el('div', 'toast'); n.setAttribute('role', 'status'); document.body.appendChild(n); }
-    n.textContent = msg; n.hidden = false;
-    clearTimeout(toastT); toastT = setTimeout(() => { n.hidden = true; }, 1400);
+    n.textContent = msg; n.hidden = false; n.classList.remove('is-out');
+    clearTimeout(toastT); toastT = setTimeout(() => {
+      if (reducedMotion()) { n.hidden = true; return; }
+      n.classList.add('is-out'); toastT = setTimeout(() => { n.hidden = true; }, 240);
+    }, 1400);
   }
 
   function bind() {
@@ -463,29 +529,54 @@
       if (e.key === 'Escape' && openSheet) { closeSheet(); return; }
       if (e.key === '/' && document.activeElement !== inp && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); inp.focus(); inp.select(); }
     });
-    window.addEventListener('resize', placeDD);
+    window.addEventListener('resize', () => { placeDD(); onScroll(); });
     $('#scrim').onclick = closeSheet;
     $('#priced-filter').onchange = e => { state.priced = e.target.checked; run(); };
     let nt;
     ['#min-filter', '#max-filter'].forEach(s => $(s).addEventListener('input', e => { clearTimeout(nt); nt = setTimeout(() => { state[s === '#min-filter' ? 'min' : 'max'] = e.target.value; run(); }, 120); }));
-    $('#more-toggle').onclick = () => { const m = $('#more-filters'); m.hidden = !m.hidden; $('#more-toggle').textContent = m.hidden ? t.more : t.less; };
-    $('#reset-filters').onclick = () => {
-      Object.assign(state, { src: 'all', section: 'all', conf: 'all', sort: 'rel', grade: 'all', min: '', max: '', priced: false });
-      $('#min-filter').value = ''; $('#max-filter').value = ''; $('#priced-filter').checked = false;
-      buildFilters(); run();
-    };
+    $('#more-toggle').onclick = () => setMore(!$('#more-filters').classList.contains('is-open'));
+    $('#reset-filters').onclick = resetFilters;
+    $('#toggle-theme').onclick = toggleTheme;
+    darkMQ.addEventListener('change', () => { if (!store.get('theme', null)) applyTheme(); });
+    smallMQ.addEventListener('change', () => { $('#search-input').placeholder = smallMQ.matches ? t.searchPhShort : t.searchPh; });
     $('#toggle-lang').onclick = () => { state.lang = state.lang === 'ar' ? 'en' : 'ar'; applyLang(); run(true); if (openSheet === '#rules-sheet') openRules(true); else refreshOpenSheet(); };
     $('#open-estimate').onclick = () => openEstimate();
     $('#open-rules').onclick = () => openRules();
     const io = new IntersectionObserver(es => { if (es[0].isIntersecting && state.shown < state.results.length) renderMore(); }, { rootMargin: '600px' });
     io.observe($('#result-sentinel'));
+    // Header and deck react to scroll; the results section is FLIP-animated across the deck's change of height.
+    const header = $('#site-header'), deck = $('#deck'), results = $('#results-section');
+    let tick = false;
+    function onScroll() {
+      if (tick) return; tick = true;
+      requestAnimationFrame(() => {
+        tick = false;
+        header.classList.toggle('is-scrolled', window.scrollY > 8);
+        const stuck = deck.getBoundingClientRect().top <= header.getBoundingClientRect().bottom + 1;
+        if (stuck === deck.classList.contains('is-stuck')) return;
+        const first = results.getBoundingClientRect().top;
+        deck.classList.toggle('is-stuck', stuck);
+        const dy = first - results.getBoundingClientRect().top;
+        if (Math.abs(dy) < 1 || reducedMotion()) return;
+        results.style.transition = 'none'; results.style.transform = `translateY(${dy}px)`;
+        requestAnimationFrame(() => { results.style.transition = `transform .42s ${EASE_OUT}`; results.style.transform = ''; });
+        results.addEventListener('transitionend', () => { results.style.transition = ''; }, { once: true });
+      });
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
+  }
+
+  function skeleton() {
+    const row = `<li class="skeleton" aria-hidden="true"><div><div class="sk-line" style="width:46%"></div><div class="sk-line" style="width:28%"></div></div><div class="sk-price"><div class="sk-line" style="width:76px"></div><div class="sk-line" style="width:54px"></div></div></li>`;
+    return `<li class="loading"><i></i>${esc(t.loading)}</li>` + row.repeat(6);
   }
 
   async function init() {
+    applyTheme();
     applyLang();
     bind();
     saveEst();
-    $('#result-list').innerHTML = `<li class="loading"><i></i>${esc(t.loading)}</li>`;
+    $('#result-list').innerHTML = skeleton();
     try {
       const [a, b] = await Promise.all([fetch('data/d460.json').then(r => r.json()), fetch('data/d996.json').then(r => r.json())]);
       E.build(a, b);
@@ -497,7 +588,7 @@
       const openId = params.get('id'); if (openId && E.byId[openId]) openDetail(openId);
       const view = params.get('view'); if (view === 'rules') openRules(); else if (view === 'estimate') openEstimate();
     } catch (err) {
-      $('#result-list').innerHTML = `<li class="empty-state">${esc(err.message)}</li>`;
+      $('#result-list').innerHTML = `<li class="empty-state">${EMPTY_ICO}<p>${esc(location.protocol === 'file:' ? t.loadErrorFile : t.loadError)}</p></li>`;
     }
   }
   init();
